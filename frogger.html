@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>Frogger – Vanilla JS</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --panel: #121821;
+    --accent: #33ff66;
+    --muted: #a8b3c4;
+  }
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  html, body { height: 100%; margin: 0; background: radial-gradient(1200px 800px at 50% -10%, #142030 0%, var(--bg) 60%); color: #e7edf7; font-family: system-ui, -apple-system, Segoe UI, Roboto, Inter, Arial, sans-serif; }
+  .wrap {
+    max-width: 860px; margin: 24px auto; padding: 16px;
+    display: grid; gap: 16px;
+    grid-template-columns: 1fr;
+  }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  header h1 { font-size: clamp(18px, 2.8vw, 22px); margin: 0; letter-spacing: 0.04em; color: #eaf6ff; }
+  header .hint { color: var(--muted); font-size: 12px; opacity: .9; }
+  .stage {
+    position: relative; border-radius: 16px; overflow: hidden;
+    background: linear-gradient(#0d1520, #0a1017);
+    box-shadow: 0 8px 30px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.04);
+  }
+  canvas { width: 100%; height: auto; display: block; background: #0b1220; }
+  .hud {
+    position: absolute; inset: 0; pointer-events: none;
+    display: flex; justify-content: space-between; padding: 8px 12px; font-weight: 600;
+    text-shadow: 0 1px 0 rgba(0,0,0,.6);
+  }
+  .hud .left, .hud .right { display: flex; gap: 14px; align-items: center; }
+  .pill {
+    pointer-events: none;
+    padding: 6px 10px; border-radius: 999px; background: rgba(10,18,27,.6);
+    border: 1px solid rgba(255,255,255,.08); font-size: 12px; color:#dfe9f7;
+  }
+  .overlay {
+    position: absolute; inset: 0; display: grid; place-items: center; background: rgba(6,10,16,.72);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  .card {
+    background: var(--panel); border: 1px solid rgba(255,255,255,.08); border-radius: 16px; padding: 18px 20px; max-width: 560px; width: min(92vw, 560px);
+    box-shadow: 0 14px 40px rgba(0,0,0,.45);
+  }
+  .card h2 { margin: 0 0 10px; font-size: 20px; }
+  .card p { margin: 0 0 8px; color: var(--muted); }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  button, .btn {
+    appearance: none; border: 1px solid rgba(255,255,255,.1); background: linear-gradient(#1a2433, #111826);
+    color: #eaf2ff; padding: 10px 14px; border-radius: 12px; font-weight: 700; letter-spacing: .02em; cursor: pointer;
+    transition: transform .06s ease, box-shadow .06s ease, background .2s ease;
+    box-shadow: 0 6px 16px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.04);
+  }
+  button:hover { transform: translateY(-1px); }
+  button:active { transform: translateY(0); }
+  .btn-primary { background: linear-gradient(#1e3b2a, #0e2217); border-color: rgba(0,255,120,.25); }
+  .controls {
+    position: absolute; left: 8px; bottom: 8px; display: grid; grid-template-columns: 56px 56px 56px; grid-template-rows: 56px 56px; gap: 6px;
+    pointer-events: auto;
+  }
+  .controls button { width: 56px; height: 56px; border-radius: 12px; font-size: 20px; }
+  .controls .up { grid-column: 2; grid-row: 1; }
+  .controls .left { grid-column: 1; grid-row: 2; }
+  .controls .down { grid-column: 2; grid-row: 2; }
+  .controls .right { grid-column: 3; grid-row: 2; }
+  .controls .pause { position: absolute; right: -4px; top: -64px; width: 76px; }
+  @media (min-width: 760px) {
+    .controls { opacity: .85; }
+  }
+  @media (hover:hover) and (pointer:fine) {
+    .controls { display: none; }
+  }
+  .footer-hints { color: var(--muted); font-size: 12px; margin-top: -8px; text-align: center; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>🐸 Frogger – 80s-style, no BS</h1>
+      <div class="hint">Keys: ← ↑ ↓ → / WASD • P: pause • M: mute</div>
+    </header>
+
+    <div class="stage">
+      <canvas id="game" width="624" height="672" aria-label="Frogger game board" tabindex="0"></canvas>
+
+      <div class="hud">
+        <div class="left">
+          <div class="pill" id="score">Score: 0</div>
+          <div class="pill" id="level">Level: 1</div>
+          <div class="pill" id="lives">Lives: 3</div>
+        </div>
+        <div class="right">
+          <div class="pill" id="timer">Time: 45</div>
+          <div class="pill" id="hi">Hi: 0</div>
+        </div>
+      </div>
+
+      <div class="overlay" id="overlay">
+        <div class="card">
+          <h2>Guide the frog to the homes at the top.</h2>
+          <p>Avoid cars. The river will drown you unless you’re on a log. Fill all 5 homes to complete a level.</p>
+          <p>Controls: Arrow keys or WASD. On mobile, tap buttons or swipe.</p>
+          <div class="row">
+            <button class="btn btn-primary" id="startBtn">Start Game</button>
+            <button class="btn" id="muteBtn">Mute</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="controls" id="touchControls" aria-hidden="false">
+        <button class="btn up" data-dir="up">▲</button>
+        <button class="btn left" data-dir="left">◀</button>
+        <button class="btn down" data-dir="down">▼</button>
+        <button class="btn right" data-dir="right">▶</button>
+        <button class="btn pause" id="pauseBtn">Pause</button>
+      </div>
+    </div>
+    <div class="footer-hints">Tip: hop steadily; hesitating in the road makes you frog jam.</div>
+  </div>
+
+<script>
+(() => {
+  const COLS = 13, ROWS = 14, TILE = 48;
+  const WIDTH = COLS * TILE, HEIGHT = ROWS * TILE;
+  const START_POS = { x: Math.floor(COLS/2), y: ROWS-1 };
+
+  const ZONES = {
+    HOME: 0, HOME_BUFFER: 1, RIVER_TOP: 2, RIVER_BOTTOM: 6, MID_SAFE: 7, ROAD_TOP: 8, ROAD_BOTTOM: 12, START: 13
+  };
+
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  function fixDPI() {
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    canvas.style.width = '100%';
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.imageSmoothingEnabled = false;
+  }
+  fixDPI();
+  window.addEventListener('resize', fixDPI);
+
+  const $score = document.getElementById('score');
+  const $level = document.getElementById('level');
+  const $lives = document.getElementById('lives');
+  const $timer = document.getElementById('timer');
+  const $hi    = document.getElementById('hi');
+  const overlay = document.getElementById('overlay');
+  const startBtn = document.getElementById('startBtn');
+  const muteBtn  = document.getElementById('muteBtn');
+  const pauseBtn = document.getElementById('pauseBtn');
+
+  let AUDIO_ENABLED = false;
+  let audioCtx;
+  function ensureAudio() {
+    if (AUDIO_ENABLED && !audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+  }
+  function beep({freq=440, type='sine', dur=0.08, vol=0.12}) {
+    if (!AUDIO_ENABLED) return;
+    try {
+      ensureAudio();
+      const t0 = audioCtx.currentTime;
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = type; o.frequency.value = freq;
+      g.gain.setValueAtTime(0, t0);
+      g.gain.linearRampToValueAtTime(vol, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(t0); o.stop(t0 + dur + 0.02);
+    } catch (e) {}
+  }
+  function hopSound(){ beep({freq: 640, type:'square', dur:0.06, vol:0.12}); }
+  function deathSound(){ beep({freq: 110, type:'sawtooth', dur:0.25, vol:0.18}); }
+  function goalSound(){ beep({freq: 880, type:'triangle', dur:0.2, vol:0.16}); }
+
+  function clamp(v,min,max){ return Math.max(min, Math.min(max, v)); }
+  function rect(x,y,w,h,r=0){
+    if (!r) { ctx.fillRect(x,y,w,h); return; }
+    const rr = Math.min(r, Math.min(w,h)/2);
+    ctx.beginPath();
+    ctx.moveTo(x+rr, y);
+    ctx.arcTo(x+w, y, x+w, y+h, rr);
+    ctx.arcTo(x+w, y+h, x, y+h, rr);
+    ctx.arcTo(x, y+h, x, y, rr);
+    ctx.arcTo(x, y, x+w, y, rr);
+    ctx.closePath(); ctx.fill();
+  }
+  function drawText(txt, x, y, size=16, align='left', color='#eaf2ff') {
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.font = `bold ${size}px system-ui, -apple-system, Segoe UI, Roboto, Inter, Arial, sans-serif`;
+    ctx.textAlign = align; ctx.textBaseline = 'top';
+    ctx.fillText(txt, x+1, y+1);
+    ctx.fillStyle = color;
+    ctx.fillText(txt, x, y);
+  }
+
+  const homesCenters = [1, 4, 6, 8, 11];
+  const state = {
+    level: 1,
+    score: 0,
+    hi: Number(localStorage.getItem('frog_hi') || 0),
+    lives: 3,
+    time: 45,
+    timeMax: 45,
+    frog: { x: START_POS.x, y: START_POS.y },
+    frogCarryVX: 0,
+    homesFilled: new Set(),
+    dead: false,
+    won: false,
+    paused: true,
+    moveCooldown: 0
+  };
+
+  $hi.textContent = `Hi: ${state.hi}`;
+
+  class Lane {
+    constructor({y, type, speed, dir, count, length, color}) {
+      this.y = y;
+      this.type = type;
+      this.speed = speed;
+      this.dir = dir;
+      this.length = length;
+      this.color = color;
+      this.entities = [];
+      const spacing = COLS / count;
+      for (let i = 0; i < count; i++) {
+        let x = i * spacing;
+        this.entities.push({ x, len: length });
+      }
+    }
+    update(dt) {
+      const v = this.speed * this.dir * dt;
+      for (const e of this.entities) {
+        e.x += v;
+        if (this.dir > 0 && e.x - e.len > COLS) e.x = -0.5;
+        if (this.dir < 0 && e.x + e.len < 0) e.x = COLS + 0.5;
+      }
+    }
+    draw() {
+      ctx.save();
+      for (const e of this.entities) {
+        const px = (e.x) * TILE;
+        const py = this.y * TILE;
+        ctx.fillStyle = this.color;
+        rect(px, py + 6, e.len*TILE, TILE-12, 10);
+        if (this.type==='road') {
+          ctx.fillStyle = 'rgba(255,255,255,.08)';
+          rect(px+6, py+12, e.len*TILE-12, TILE-24, 8);
+        } else {
+          ctx.fillStyle = 'rgba(0,0,0,.15)';
+          for (let s=6; s<e.len*TILE-6; s+=12) rect(px+s, py+10, 3, TILE-20, 2);
+        }
+      }
+      ctx.restore();
+    }
+    frogCollision(frog) {
+      const fy = Math.floor(frog.y);
+      if (fy !== this.y) return { hit:false, on:false, carry:0 };
+      const fx0 = frog.x - 0.4, fx1 = frog.x + 0.4;
+      let onSomething = false;
+      for (const e of this.entities) {
+        const ex0 = e.x, ex1 = e.x + e.len;
+        if (fx1 > ex0 && fx0 < ex1) {
+          if (this.type === 'road') return { hit:true, on:false, carry:0 };
+          if (this.type === 'river') { onSomething = true; }
+        }
+      }
+      if (this.type === 'river') {
+        return { hit: !onSomething, on: onSomething, carry: onSomething ? (this.speed*this.dir) : 0 };
+      }
+      return { hit:false, on:false, carry:0 };
+    }
+  }
+
+  let lanes = [];
+  function buildLevel() {
+    lanes = [];
+    const roadSpec = [
+      { row:12, speed: 2.5, dir: 1, count: 3, len: 1.3, color:'#ff4655' },
+      { row:11, speed: 3.2, dir:-1, count: 2, len: 2.2, color:'#ffd166' },
+      { row:10, speed: 2.0, dir: 1, count: 3, len: 1.4, color:'#7bdff2' },
+      { row: 9, speed: 3.6, dir:-1, count: 3, len: 1.2, color:'#f77f00' },
+      { row: 8, speed: 2.7, dir: 1, count: 4, len: 1.0, color:'#90be6d' }
+    ];
+    const riverSpec = [
+      { row: 6, speed: 1.8, dir:-1, count: 3, len: 2.6, color:'#a67c52' },
+      { row: 5, speed: 2.2, dir: 1, count: 4, len: 2.2, color:'#b08968' },
+      { row: 4, speed: 1.6, dir:-1, count: 3, len: 3.0, color:'#8d6e63' },
+      { row: 3, speed: 2.8, dir: 1, count: 4, len: 1.8, color:'#b38b59' },
+      { row: 2, speed: 1.9, dir:-1, count: 3, len: 2.4, color:'#a7794e' }
+    ];
+
+    const levelFactor = 1 + (state.level-1) * 0.12;
+    for (const s of roadSpec) lanes.push(new Lane({
+      y: s.row, type:'road', speed: s.speed*levelFactor, dir:s.dir, count:s.count, length:s.len, color:s.color
+    }));
+    for (const s of riverSpec) lanes.push(new Lane({
+      y: s.row, type:'river', speed: s.speed*levelFactor, dir:s.dir, count:s.count, length:s.len, color:s.color
+    }));
+  }
+
+  function drawBackground() {
+    ctx.fillStyle = '#06101a'; ctx.fillRect(0,0,WIDTH,HEIGHT);
+    ctx.fillStyle = '#0c2a19'; rect(0, 0*TILE, WIDTH, TILE);
+    ctx.fillStyle = '#0a1722'; rect(0, TILE, WIDTH, TILE);
+    ctx.fillStyle = '#0b2740'; rect(0, ZONES.RIVER_TOP*TILE, WIDTH, (ZONES.RIVER_BOTTOM-ZONES.RIVER_TOP+1)*TILE);
+    ctx.fillStyle = '#0c2a19'; rect(0, ZONES.MID_SAFE*TILE, WIDTH, TILE);
+    ctx.fillStyle = '#2b2f38'; rect(0, ZONES.ROAD_TOP*TILE, WIDTH, (ZONES.ROAD_BOTTOM-ZONES.ROAD_TOP+1)*TILE);
+    ctx.fillStyle = '#0c2a19'; rect(0, ZONES.START*TILE, WIDTH, TILE);
+    ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = 2;
+    for (let r = ZONES.ROAD_TOP; r <= ZONES.ROAD_BOTTOM; r++) {
+      ctx.setLineDash([14, 14]);
+      ctx.beginPath(); ctx.moveTo(0, r*TILE + TILE/2); ctx.lineTo(WIDTH, r*TILE + TILE/2); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    for (const c of homesCenters) {
+      const w = TILE*1.3;
+      const x = (c+0.5)*TILE - w/2;
+      ctx.fillStyle = state.homesFilled.has(c) ? '#33ff66' : '#08341f';
+      rect(x, 0.4*TILE, w, 0.6*TILE, 8);
+      if (!state.homesFilled.has(c)) {
+        ctx.fillStyle = 'rgba(255,255,255,.12)';
+        rect(x+6, 0.4*TILE+6, w-12, 0.6*TILE-12, 6);
+      }
+    }
+    const barW = WIDTH * (state.time / state.timeMax);
+    ctx.fillStyle = '#102030'; rect(0, TILE*1.02, WIDTH, 4);
+    ctx.fillStyle = '#25d97b'; rect(0, TILE*1.02, barW, 4);
+  }
+
+  function drawFrog() {
+    const px = (state.frog.x + 0.5)*TILE;
+    const py = (state.frog.y + 0.5)*TILE;
+    ctx.fillStyle = '#33ff66';
+    ctx.beginPath(); ctx.arc(px, py, TILE*0.35, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(px, py - TILE*0.2, TILE*0.22, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#0a0a0a';
+    ctx.beginPath(); ctx.arc(px - TILE*0.08, py - TILE*0.28, TILE*0.05, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(px + TILE*0.08, py - TILE*0.28, TILE*0.05, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(px, py+TILE*0.28, TILE*0.22, TILE*0.1, 0, 0, Math.PI*2); ctx.fill();
+  }
+
+  const keys = new Set();
+  const moveDirs = {
+    ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right',
+    w:'up', s:'down', a:'left', d:'right', W:'up', S:'down', A:'left', D:'right'
+  };
+
+  function doMove(dir) {
+    if (state.dead || state.paused || state.won) return;
+    if (state.moveCooldown > 0) return;
+    let nx = state.frog.x, ny = state.frog.y;
+    if (dir==='up') ny -= 1;
+    if (dir==='down') ny += 1;
+    if (dir==='left') nx -= 1;
+    if (dir==='right') nx += 1;
+    nx = clamp(nx, 0, COLS-1);
+    ny = clamp(ny, 0, ROWS-1);
+    if (nx !== state.frog.x || ny !== state.frog.y) {
+      state.frog.x = nx; state.frog.y = ny; hopSound();
+      state.moveCooldown = 0.12;
+      const progress = Math.max(0, (ZONES.START - ny));
+      state.score += 1 + Math.floor(progress*0.2);
+    }
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key in moveDirs) { e.preventDefault(); doMove(moveDirs[e.key]); }
+    else if (e.key === 'p' || e.key === 'P') { togglePause(); }
+    else if (e.key === 'm' || e.key === 'M') { toggleMute(); }
+    else if ((e.key === 'Enter' || e.key === ' ') && overlay.style.display !== 'none') startGame();
+    else if ((e.key === 'r' || e.key === 'R') && (state.dead || state.won)) resetAll(true);
+  }, { passive:false });
+
+  document.querySelectorAll('[data-dir]').forEach(btn => {
+    btn.addEventListener('click', () => doMove(btn.dataset.dir));
+  });
+  pauseBtn.addEventListener('click', () => togglePause());
+
+  let touchStart = null;
+  canvas.addEventListener('touchstart', (e) => { touchStart = e.touches[0]; }, {passive:true});
+  canvas.addEventListener('touchmove', (e) => {
+    if (!touchStart) return;
+    const t = e.touches[0];
+    const dx = t.clientX - touchStart.clientX;
+    const dy = t.clientY - touchStart.clientY;
+    const adx = Math.abs(dx), ady = Math.abs(dy);
+    if (Math.max(adx, ady) > 28) {
+      if (adx > ady) doMove(dx>0 ? 'right':'left');
+      else doMove(dy>0 ? 'down':'up');
+      touchStart = null;
+    }
+  }, {passive:true});
+  canvas.addEventListener('touchend', () => { touchStart=null; }, {passive:true});
+
+  startBtn.addEventListener('click', () => startGame());
+  muteBtn.addEventListener('click', () => toggleMute());
+
+  function toggleMute() {
+    AUDIO_ENABLED = !AUDIO_ENABLED;
+    muteBtn.textContent = AUDIO_ENABLED ? 'Mute' : 'Unmute';
+    if (AUDIO_ENABLED) {
+      ensureAudio();
+      audioCtx.resume && audioCtx.resume();
+      beep({freq:520, dur:0.06, type:'square', vol:0.12});
+    }
+  }
+
+  function togglePause() {
+    if (overlay.style.display !== 'none') return;
+    state.paused = !state.paused;
+    if (!state.paused && AUDIO_ENABLED && audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    drawOverlay(state.paused ? 'Paused' : null);
+  }
+
+  function drawOverlay(title, subtitle, showButtons=false) {
+    if (!title) {
+      overlay.style.display = 'none';
+      return;
+    }
+    overlay.style.display = '';
+    overlay.querySelector('h2').textContent = title;
+    const pList = overlay.querySelectorAll('p');
+    if (subtitle) pList[0].textContent = subtitle;
+    startBtn.textContent = showButtons ? 'Restart' : 'Start Game';
+  }
+
+  function resetFrog() {
+    state.frog.x = START_POS.x;
+    state.frog.y = START_POS.y;
+    state.frogCarryVX = 0;
+    state.moveCooldown = 0;
+  }
+
+  function resetAll(hard=false) {
+    state.level = 1;
+    state.score = 0;
+    state.lives = 3;
+    state.timeMax = 45;
+    state.time = state.timeMax;
+    state.homesFilled.clear();
+    state.dead = false;
+    state.won = false;
+    state.paused = true;
+    resetFrog();
+    buildLevel();
+    updateHUD();
+    drawOverlay('Ready to hop?', 'Avoid cars; ride the logs; fill the five homes.', false);
+    if (hard) startGame();
+  }
+
+  function startGame() {
+    state.paused = false;
+    overlay.style.display = 'none';
+    if (AUDIO_ENABLED && audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  }
+
+  function updateHUD() {
+    $score.textContent = `Score: ${state.score}`;
+    $level.textContent = `Level: ${state.level}`;
+    $lives.textContent = `Lives: ${state.lives}`;
+    $timer.textContent = `Time: ${Math.max(0, Math.ceil(state.time))}`;
+    $hi.textContent = `Hi: ${state.hi}`;
+  }
+
+  function death() {
+    state.lives -= 1; state.dead = true; deathSound();
+    if (state.lives <= 0) {
+      state.hi = Math.max(state.hi, state.score);
+      localStorage.setItem('frog_hi', String(state.hi));
+      updateHUD();
+      state.paused = true;
+      drawOverlay('Game Over', 'Press Enter to play again.', true);
+    } else {
+      state.time = state.timeMax;
+      resetFrog();
+      state.dead = false;
+    }
+  }
+
+  function checkHomeArrival() {
+    if (Math.floor(state.frog.y) !== ZONES.HOME) return false;
+    for (const c of homesCenters) {
+      if (Math.abs(state.frog.x - c) <= 0.5 && !state.homesFilled.has(c)) {
+        state.homesFilled.add(c);
+        state.score += 50 + Math.floor(state.time);
+        goalSound();
+        updateHUD();
+        if (state.homesFilled.size === homesCenters.length) {
+          state.level += 1;
+          state.homesFilled.clear();
+          state.timeMax = Math.max(25, 45 - (state.level-1)*2);
+          state.time = state.timeMax;
+          buildLevel();
+          resetFrog();
+          state.score += 100;
+        } else {
+          state.time = state.timeMax;
+          resetFrog();
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  buildLevel();
+  drawOverlay('Ready to hop?', 'Avoid cars; ride the logs; fill the five homes.', false);
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.033, (now - last) / 1000);
+    last = now;
+
+    if (!state.paused && !state.dead) {
+      state.time -= dt;
+      if (state.time <= 0) { death(); }
+      if (state.moveCooldown > 0) state.moveCooldown -= dt;
+      for (const lane of lanes) lane.update(dt);
+
+      let carry = 0;
+      for (const lane of lanes) {
+        const res = lane.frogCollision(state.frog);
+        if (res.hit) { death(); break; }
+        if (lane.type==='river' && res.on) carry += res.carry;
+      }
+
+      const fy = Math.floor(state.frog.y);
+      if (!state.dead && fy >= ZONES.RIVER_TOP && fy <= ZONES.RIVER_BOTTOM) {
+        if (carry !== 0) {
+          state.frog.x += carry * dt;
+          if (state.frog.x < -0.6 || state.frog.x > COLS-0.4) death();
+        }
+      }
+
+      if (!state.dead && fy === ZONES.HOME) {
+        const inHome = checkHomeArrival();
+        if (!inHome && !state.dead) death();
+      }
+    }
+
+    drawBackground();
+    for (const lane of lanes) lane.draw();
+    drawFrog();
+    updateHUD();
+
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  canvas.addEventListener('pointerdown', () => canvas.focus());
+  window.addEventListener('keydown', (e) => {
+    if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) e.preventDefault();
+  }, {passive:false});
+
+})();
+</script>
+</body>
+</html>
